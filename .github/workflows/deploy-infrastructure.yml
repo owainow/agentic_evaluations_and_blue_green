@@ -52,10 +52,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
 
       - name: Azure Login
-        uses: azure/login@v2
+        uses: azure/login@7184910d9eb2b1c5e48f7073824a90609bb9b6d6 # v2
         with:
           client-id: ${{ secrets.AZURE_CLIENT_ID }}
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
@@ -80,25 +82,34 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
 
       - name: Azure Login
-        uses: azure/login@v2
+        uses: azure/login@7184910d9eb2b1c5e48f7073824a90609bb9b6d6 # v2
         with:
           client-id: ${{ secrets.AZURE_CLIENT_ID }}
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
 
       - name: Create Resource Group
+        env:
+          INPUT_ENVIRONMENT: ${{ inputs.environment }}
+          INPUT_LOCATION: ${{ inputs.location }}
+          INPUT_RESOURCE_GROUP_NAME: ${{ inputs.resource_group_name }}
         run: |
-          echo "📦 Creating resource group: ${{ inputs.resource_group_name }}"
+          echo "📦 Creating resource group: ${INPUT_RESOURCE_GROUP_NAME}"
           az group create \
-            --name ${{ inputs.resource_group_name }} \
-            --location ${{ inputs.location }} \
-            --tags Environment=${{ inputs.environment }} DeployedBy=GitHubActions
+            --name "${INPUT_RESOURCE_GROUP_NAME}" \
+            --location "${INPUT_LOCATION}" \
+            --tags Environment="${INPUT_ENVIRONMENT}" DeployedBy=GitHubActions
 
       - name: Purge Soft-Deleted Resources
         continue-on-error: true
+        env:
+          INPUT_LOCATION: ${{ inputs.location }}
+          INPUT_RESOURCE_GROUP_NAME: ${{ inputs.resource_group_name }}
         run: |
           echo "🗑️ Checking for soft-deleted resources..."
           
@@ -106,7 +117,7 @@ jobs:
           echo "Checking Cognitive Services accounts..."
           DELETED_ACCOUNTS=$(az cognitiveservices account list-deleted \
             --subscription ${{ secrets.AZURE_SUBSCRIPTION_ID }} \
-            --query "[?location=='${{ inputs.location }}'].name" -o tsv)
+            --query "[?location=='${INPUT_LOCATION}'].name" -o tsv)
           
           if [ -n "$DELETED_ACCOUNTS" ]; then
             echo "Found soft-deleted Cognitive Services accounts to purge:"
@@ -116,8 +127,8 @@ jobs:
               echo "Purging Cognitive Services account: $ACCOUNT_NAME"
               az cognitiveservices account purge \
                 --name "$ACCOUNT_NAME" \
-                --resource-group ${{ inputs.resource_group_name }} \
-                --location ${{ inputs.location }} || true
+                --resource-group "${INPUT_RESOURCE_GROUP_NAME}" \
+                --location "${INPUT_LOCATION}" || true
             done
           else
             echo "No soft-deleted Cognitive Services accounts found."
@@ -128,7 +139,7 @@ jobs:
           echo "Checking Key Vaults..."
           DELETED_VAULTS=$(az keyvault list-deleted \
             --subscription ${{ secrets.AZURE_SUBSCRIPTION_ID }} \
-            --query "[?properties.location=='${{ inputs.location }}'].name" -o tsv)
+            --query "[?properties.location=='${INPUT_LOCATION}'].name" -o tsv)
           
           if [ -n "$DELETED_VAULTS" ]; then
             echo "Found soft-deleted Key Vaults to purge:"
@@ -138,7 +149,7 @@ jobs:
               echo "Purging Key Vault: $VAULT_NAME"
               az keyvault purge \
                 --name "$VAULT_NAME" \
-                --location ${{ inputs.location }} || true
+                --location "${INPUT_LOCATION}" || true
             done
           else
             echo "No soft-deleted Key Vaults found."
@@ -150,39 +161,49 @@ jobs:
 
       - name: What-If Analysis
         continue-on-error: true
+        env:
+          INPUT_BASE_NAME: ${{ inputs.base_name }}
+          INPUT_ENVIRONMENT: ${{ inputs.environment }}
+          INPUT_LOCATION: ${{ inputs.location }}
+          INPUT_RESOURCE_GROUP_NAME: ${{ inputs.resource_group_name }}
         run: |
           echo "🔍 Running What-If analysis..."
           echo "This preview shows what resources will be created/modified."
           echo ""
           
           az deployment group what-if \
-            --resource-group ${{ inputs.resource_group_name }} \
+            --resource-group "${INPUT_RESOURCE_GROUP_NAME}" \
             --template-file infrastructure/main.bicep \
-            --parameters baseName="${{ inputs.base_name }}" \
-                        environment=${{ inputs.environment }} \
-                        location=${{ inputs.location }} \
+            --parameters baseName="${INPUT_BASE_NAME}" \
+                        environment="${INPUT_ENVIRONMENT}" \
+                        location="${INPUT_LOCATION}" \
                         createRoleAssignments=false \
             --result-format FullResourcePayloads
 
       - name: Deploy Infrastructure
         id: deploy
+        env:
+          INPUT_BASE_NAME: ${{ inputs.base_name }}
+          INPUT_ENVIRONMENT: ${{ inputs.environment }}
+          INPUT_LOCATION: ${{ inputs.location }}
+          INPUT_RESOURCE_GROUP_NAME: ${{ inputs.resource_group_name }}
         run: |
           DEPLOYMENT_NAME="aifoundry-$(date +%Y%m%d-%H%M%S)"
           
           echo "🚀 Deploying Azure AI Foundry infrastructure..."
-          echo "   Environment: ${{ inputs.environment }}"
-          echo "   Resource Group: ${{ inputs.resource_group_name }}"
-          echo "   Location: ${{ inputs.location }}"
-          echo "   Base Name: ${{ inputs.base_name }}"
+          echo "   Environment: ${INPUT_ENVIRONMENT}"
+          echo "   Resource Group: ${INPUT_RESOURCE_GROUP_NAME}"
+          echo "   Location: ${INPUT_LOCATION}"
+          echo "   Base Name: ${INPUT_BASE_NAME}"
           echo ""
           
           az deployment group create \
             --name $DEPLOYMENT_NAME \
-            --resource-group ${{ inputs.resource_group_name }} \
+            --resource-group "${INPUT_RESOURCE_GROUP_NAME}" \
             --template-file infrastructure/main.bicep \
-            --parameters baseName="${{ inputs.base_name }}" \
-                        environment=${{ inputs.environment }} \
-                        location=${{ inputs.location }} \
+            --parameters baseName="${INPUT_BASE_NAME}" \
+                        environment="${INPUT_ENVIRONMENT}" \
+                        location="${INPUT_LOCATION}" \
                         createRoleAssignments=false
           
           echo ""
@@ -193,7 +214,7 @@ jobs:
           echo "📊 Deployment Outputs:"
           OUTPUTS=$(az deployment group show \
             --name $DEPLOYMENT_NAME \
-            --resource-group ${{ inputs.resource_group_name }} \
+            --resource-group "${INPUT_RESOURCE_GROUP_NAME}" \
             --query properties.outputs)
           
           echo "$OUTPUTS" | jq .
@@ -212,12 +233,14 @@ jobs:
           echo "function_app_url=$FUNCTION_APP_URL" >> $GITHUB_OUTPUT
 
       - name: Configure Role Assignments
+        env:
+          INPUT_RESOURCE_GROUP_NAME: ${{ inputs.resource_group_name }}
         run: |
           echo "🔑 Configuring role assignments..."
           
           # Get the latest deployment name
           LATEST_DEPLOYMENT=$(az deployment group list \
-            --resource-group ${{ inputs.resource_group_name }} \
+            --resource-group "${INPUT_RESOURCE_GROUP_NAME}" \
             --query "[?starts_with(name, 'aifoundry-')] | sort_by(@, &properties.timestamp) | [-1].name" \
             --output tsv)
           
@@ -226,7 +249,7 @@ jobs:
           # Get deployment outputs for principal IDs
           OUTPUTS=$(az deployment group show \
             --name $LATEST_DEPLOYMENT \
-            --resource-group ${{ inputs.resource_group_name }} \
+            --resource-group "${INPUT_RESOURCE_GROUP_NAME}" \
             --query properties.outputs)
           
           USER_IDENTITY_PRINCIPAL_ID=$(echo $OUTPUTS | jq -r '.userAssignedIdentityPrincipalId.value // empty')
@@ -283,13 +306,15 @@ jobs:
           echo "✅ Role assignment configuration completed"
 
       - name: Verify Deployment
+        env:
+          INPUT_RESOURCE_GROUP_NAME: ${{ inputs.resource_group_name }}
         run: |
           echo "🔍 Verifying deployment..."
           
           # List all resources
           echo "Resources created:"
           az resource list \
-            --resource-group ${{ inputs.resource_group_name }} \
+            --resource-group "${INPUT_RESOURCE_GROUP_NAME}" \
             --output table
           
           # Check AI Foundry Resource (Cognitive Services Account)
@@ -297,7 +322,7 @@ jobs:
           echo "Checking AI Foundry Resource..."
           az cognitiveservices account show \
             --name ${{ steps.deploy.outputs.ai_foundry_name }} \
-            --resource-group ${{ inputs.resource_group_name }} \
+            --resource-group "${INPUT_RESOURCE_GROUP_NAME}" \
             --query "{Name:name, Kind:kind, Location:location, Endpoint:properties.endpoint, ProvisioningState:properties.provisioningState}" \
             --output table
           
@@ -311,15 +336,17 @@ jobs:
     needs: deploy
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
 
       - name: Set up Python
-        uses: actions/setup-python@v4
+        uses: actions/setup-python@7f4fc3e22c37d6ff65e88745f38bd3157c663f7c # v4
         with:
           python-version: '3.11'
 
       - name: Azure Login
-        uses: azure/login@v2
+        uses: azure/login@7184910d9eb2b1c5e48f7073824a90609bb9b6d6 # v2
         with:
           client-id: ${{ secrets.AZURE_CLIENT_ID }}
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
@@ -381,16 +408,20 @@ jobs:
     needs: [deploy, deploy-functions]
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
 
       - name: Azure Login
-        uses: azure/login@v2
+        uses: azure/login@7184910d9eb2b1c5e48f7073824a90609bb9b6d6 # v2
         with:
           client-id: ${{ secrets.AZURE_CLIENT_ID }}
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
 
       - name: Create GitHub Environment Variables
+        env:
+          INPUT_ENVIRONMENT: ${{ inputs.environment }}
         run: |
           echo "💾 Saving deployment information..."
           echo "AI_FOUNDRY_NAME=${{ needs.deploy.outputs.ai_foundry_name }}" >> deployment-info.txt
@@ -399,7 +430,7 @@ jobs:
           echo "FUNCTION_APP_NAME=${{ needs.deploy.outputs.function_app_name }}" >> deployment-info.txt
           echo "FUNCTION_APP_URL=${{ needs.deploy.outputs.function_app_url }}" >> deployment-info.txt
           echo "RESOURCE_GROUP=${{ needs.deploy.outputs.resource_group }}" >> deployment-info.txt
-          echo "ENVIRONMENT=${{ inputs.environment }}" >> deployment-info.txt
+          echo "ENVIRONMENT=${INPUT_ENVIRONMENT}" >> deployment-info.txt
           echo "" >> deployment-info.txt
           echo "# Required permission command for GitHub Actions agent deployment:" >> deployment-info.txt
           echo "az role assignment create \\" >> deployment-info.txt
@@ -410,6 +441,10 @@ jobs:
           cat deployment-info.txt
 
       - name: Create Summary
+        env:
+          INPUT_BASE_NAME: ${{ inputs.base_name }}
+          INPUT_ENVIRONMENT: ${{ inputs.environment }}
+          INPUT_LOCATION: ${{ inputs.location }}
         run: |
           echo "# 🎉 Deployment Successful!" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
@@ -417,10 +452,10 @@ jobs:
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "| Property | Value |" >> $GITHUB_STEP_SUMMARY
           echo "|----------|-------|" >> $GITHUB_STEP_SUMMARY
-          echo "| Environment | \`${{ inputs.environment }}\` |" >> $GITHUB_STEP_SUMMARY
+          echo "| Environment | \`${INPUT_ENVIRONMENT}\` |" >> $GITHUB_STEP_SUMMARY
           echo "| Resource Group | \`${{ needs.deploy.outputs.resource_group }}\` |" >> $GITHUB_STEP_SUMMARY
-          echo "| Location | \`${{ inputs.location }}\` |" >> $GITHUB_STEP_SUMMARY
-          echo "| Base Name | \`${{ inputs.base_name }}\` |" >> $GITHUB_STEP_SUMMARY
+          echo "| Location | \`${INPUT_LOCATION}\` |" >> $GITHUB_STEP_SUMMARY
+          echo "| Base Name | \`${INPUT_BASE_NAME}\` |" >> $GITHUB_STEP_SUMMARY
           echo "| AI Foundry Name | \`${{ needs.deploy.outputs.ai_foundry_name }}\` |" >> $GITHUB_STEP_SUMMARY
           echo "| Project Name | \`${{ needs.deploy.outputs.project_name }}\` |" >> $GITHUB_STEP_SUMMARY
           echo "| Project Endpoint | \`${{ needs.deploy.outputs.endpoint }}\` |" >> $GITHUB_STEP_SUMMARY
@@ -478,7 +513,7 @@ jobs:
           echo '```' >> $GITHUB_STEP_SUMMARY
 
       - name: Upload Deployment Info
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: deployment-info-${{ inputs.environment }}
           path: deployment-info.txt
@@ -490,15 +525,17 @@ jobs:
     needs: [deploy, deploy-functions]
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: '3.11'
 
       - name: Azure Login
-        uses: azure/login@v2
+        uses: azure/login@7184910d9eb2b1c5e48f7073824a90609bb9b6d6 # v2
         with:
           client-id: ${{ secrets.AZURE_CLIENT_ID }}
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
@@ -600,7 +637,7 @@ jobs:
           python scripts/setup_knowledge_base.py
 
       - name: Upload Knowledge Base Summary
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: knowledge-base-summary-${{ inputs.environment }}
           path: knowledge-base-setup-summary.md

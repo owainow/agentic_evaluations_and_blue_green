@@ -128,15 +128,17 @@ jobs:
     
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
       
       - name: Set up Python
-        uses: actions/setup-python@v4
+        uses: actions/setup-python@7f4fc3e22c37d6ff65e88745f38bd3157c663f7c # v4
         with:
           python-version: '3.11'
       
       - name: Azure Login
-        uses: azure/login@v2
+        uses: azure/login@7184910d9eb2b1c5e48f7073824a90609bb9b6d6 # v2
         with:
           client-id: ${{ secrets.AZURE_CLIENT_ID }}
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
@@ -158,7 +160,7 @@ jobs:
           python scripts/validate_json_responses_azure_functions.py
       
       - name: Upload JSON Test Results
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: json-validation-results
           path: |
@@ -174,17 +176,19 @@ jobs:
     
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
       
       - name: Azure Login
-        uses: azure/login@v2
+        uses: azure/login@7184910d9eb2b1c5e48f7073824a90609bb9b6d6 # v2
         with:
           client-id: ${{ secrets.AZURE_CLIENT_ID }}
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
       
       - name: Run Agent Evaluation
-        uses: microsoft/ai-agent-evals@v2-beta
+        uses: microsoft/ai-agent-evals@ae780aea7620339a24feafa1d11d82a03a99f094 # v2-beta
         with:
           azure-ai-project-endpoint: ${{ inputs.project_endpoint }}
           deployment-name: ${{ inputs.deployment_name }}
@@ -198,10 +202,12 @@ jobs:
     
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
       
       - name: Azure Login
-        uses: azure/login@v2
+        uses: azure/login@7184910d9eb2b1c5e48f7073824a90609bb9b6d6 # v2
         with:
           client-id: ${{ secrets.AZURE_CLIENT_ID }}
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
@@ -209,6 +215,7 @@ jobs:
       
       - name: Create Primary GenAI Evaluation Config
         env:
+          INPUT_GENAI_DATA_FILE: ${{ inputs.genai_data_file }}
           AZURE_OPENAI_ENDPOINT: ${{ inputs.azure_endpoint }}
           AZURE_OPENAI_API_KEY: ${{ secrets.AZURE_OPENAI_API_KEY }}
           AZURE_OPENAI_DEPLOYMENT: ${{ inputs.deployment_name }}
@@ -216,7 +223,7 @@ jobs:
         run: |
           cat > genai-eval-config-primary.json <<EOF
           {
-            "data": "${{ github.workspace }}/evaluations/${{ inputs.genai_data_file }}",
+            "data": "${{ github.workspace }}/evaluations/${INPUT_GENAI_DATA_FILE}",
             "evaluators": {
               "coherence": "CoherenceEvaluator",
               "fluency": "FluencyEvaluator",
@@ -234,13 +241,14 @@ jobs:
           EOF
       
       - name: Run Primary GenAI Model Evaluation
-        uses: microsoft/genai-evals@main
+        uses: microsoft/genai-evals@80e7097902a9dbe7cd763373f5fe95653f0b4caa # main
         with:
           evaluate-configuration: ${{ github.workspace }}/genai-eval-config-primary.json
           
       - name: Create Comparison GenAI Evaluation Config
         if: ${{ inputs.deployment_name_2 != '' }}
         env:
+          INPUT_GENAI_DATA_FILE: ${{ inputs.genai_data_file }}
           AZURE_OPENAI_ENDPOINT: ${{ inputs.azure_endpoint }}
           AZURE_OPENAI_API_KEY: ${{ secrets.AZURE_OPENAI_API_KEY }}
           AZURE_OPENAI_DEPLOYMENT: ${{ inputs.deployment_name_2 }}
@@ -248,7 +256,7 @@ jobs:
         run: |
           cat > genai-eval-config-comparison.json <<EOF
           {
-            "data": "${{ github.workspace }}/evaluations/${{ inputs.genai_data_file }}",
+            "data": "${{ github.workspace }}/evaluations/${INPUT_GENAI_DATA_FILE}",
             "evaluators": {
               "coherence": "CoherenceEvaluator",
               "fluency": "FluencyEvaluator",
@@ -267,7 +275,7 @@ jobs:
           
       - name: Run Comparison GenAI Model Evaluation
         if: ${{ inputs.deployment_name_2 != '' }}
-        uses: microsoft/genai-evals@main
+        uses: microsoft/genai-evals@80e7097902a9dbe7cd763373f5fe95653f0b4caa # main
         with:
           evaluate-configuration: ${{ github.workspace }}/genai-eval-config-comparison.json
 
@@ -279,12 +287,17 @@ jobs:
     
     steps:
       - name: Evaluation Summary
+        env:
+          INPUT_AGENT_ID: ${{ inputs.agent_id }}
+          INPUT_AGENT_ID_2: ${{ inputs.agent_id_2 }}
+          INPUT_DEPLOYMENT_NAME: ${{ inputs.deployment_name }}
+          INPUT_DEPLOYMENT_NAME_2: ${{ inputs.deployment_name_2 }}
         run: |
-          if [ "${{ inputs.agent_id_2 }}" != "" ]; then
+          if [ "${INPUT_AGENT_ID_2}" != "" ]; then
             echo "## 🎯 Multi-Agent Comparison Evaluation Results" >> $GITHUB_STEP_SUMMARY
             echo "" >> $GITHUB_STEP_SUMMARY
-            echo "**Primary Agent:** ${{ inputs.agent_id }} (Model: ${{ inputs.deployment_name }})" >> $GITHUB_STEP_SUMMARY
-            echo "**Comparison Agent:** ${{ inputs.agent_id_2 }} (Model: ${{ inputs.deployment_name_2 }})" >> $GITHUB_STEP_SUMMARY
+            echo "**Primary Agent:** ${INPUT_AGENT_ID} (Model: ${INPUT_DEPLOYMENT_NAME})" >> $GITHUB_STEP_SUMMARY
+            echo "**Comparison Agent:** ${INPUT_AGENT_ID_2} (Model: ${INPUT_DEPLOYMENT_NAME_2})" >> $GITHUB_STEP_SUMMARY
             echo "" >> $GITHUB_STEP_SUMMARY
           else
             echo "## 🎯 Combined Evaluation Results" >> $GITHUB_STEP_SUMMARY
@@ -295,7 +308,7 @@ jobs:
           echo "|-----------|--------|--------|" >> $GITHUB_STEP_SUMMARY
           echo "| 🧪 JSON Validation | ${{ needs.functional-json-testing.result == 'success' && '✅ Passed' || '❌ Failed' }} | Functional testing of agent JSON responses |" >> $GITHUB_STEP_SUMMARY
           
-          if [ "${{ inputs.agent_id_2 }}" != "" ]; then
+          if [ "${INPUT_AGENT_ID_2}" != "" ]; then
             echo "| 🤖 Agent Comparison | ${{ needs.agent-evaluation.result == 'success' && '✅ Passed' || '❌ Failed' }} | Comparative evaluation between agents |" >> $GITHUB_STEP_SUMMARY
             echo "| 🧠 Model Comparison | ${{ needs.genai-evaluation.result == 'success' && '✅ Passed' || '❌ Failed' }} | Comparative model quality evaluation |" >> $GITHUB_STEP_SUMMARY
           else
@@ -307,7 +320,7 @@ jobs:
           
           # Overall status
           if [ "${{ needs.functional-json-testing.result }}" == "success" ] && [ "${{ needs.agent-evaluation.result }}" == "success" ] && [ "${{ needs.genai-evaluation.result }}" == "success" ]; then
-            if [ "${{ inputs.agent_id_2 }}" != "" ]; then
+            if [ "${INPUT_AGENT_ID_2}" != "" ]; then
               echo "### 🎉 Overall Result: ✅ **ALL COMPARISON EVALUATIONS PASSED**" >> $GITHUB_STEP_SUMMARY
               echo "" >> $GITHUB_STEP_SUMMARY
               echo "All functional, agent comparison, and model comparison evaluations completed successfully. Review detailed results to compare model performance!" >> $GITHUB_STEP_SUMMARY
